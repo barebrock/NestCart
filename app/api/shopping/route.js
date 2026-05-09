@@ -1,6 +1,6 @@
 // app/api/shopping/route.js
 import { NextResponse } from 'next/server';
-import { getShoppingList, getActiveShoppingList, toggleShoppingItem, completeShoppingList } from '../../../lib/db.mjs';
+import { getShoppingList, getActiveShoppingList, toggleShoppingItem, updateShoppingItem, removeShoppingItem, addCustomShoppingItem, completeShoppingList } from '../../../lib/db.mjs';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -16,6 +16,18 @@ export async function POST(request) {
   const body = await request.json();
   if (body.action === 'toggle') {
     toggleShoppingItem(body.item_id);
+    return NextResponse.json({ ok: true });
+  }
+  if (body.action === 'update_quantity') {
+    updateShoppingItem(body.item_id, body.quantity);
+    return NextResponse.json({ ok: true });
+  }
+  if (body.action === 'remove') {
+    removeShoppingItem(body.item_id);
+    return NextResponse.json({ ok: true });
+  }
+  if (body.action === 'add_item') {
+    addCustomShoppingItem(body);
     return NextResponse.json({ ok: true });
   }
   if (body.action === 'complete') {

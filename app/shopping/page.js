@@ -1,4 +1,4 @@
-// app/shopping/page.js — Shopping list
+// app/shopping/page.js — Shopping list (editable)
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -8,10 +8,20 @@ export default function ShoppingPage() {
   const [houses, setHouses] = useState([]);
   const [selectedHouse, setSelectedHouse] = useState(null);
   const [shoppingList, setShoppingList] = useState(null);
+  const [ingredients, setIngredients] = useState([]);
   const [checkedCount, setCheckedCount] = useState(0);
+  const [editMode, setEditMode] = useState(false);
+  const [showAddItem, setShowAddItem] = useState(false);
+  const [newItem, setNewItem] = useState({ ingredient_id: '', quantity: 1 });
 
   useEffect(() => {
-    fetch('/api/houses').then(r => r.json()).then(setHouses);
+    Promise.all([
+      fetch('/api/houses').then(r => r.json()),
+      fetch('/api/ingredients').then(r => r.json()),
+    ]).then(([h, i]) => {
+      setHouses(h);
+      setIngredients(i);
+    });
   }, []);
 
   const loadShoppingList = async (houseId) => {
@@ -25,6 +35,7 @@ export default function ShoppingPage() {
       setShoppingList(null);
       setSelectedHouse(houses.find(h => h.id === houseId));
     }
+    setEditMode(false);
   };
 
   const toggleItem = async (itemId) => {
@@ -33,6 +44,43 @@ export default function ShoppingPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'toggle', item_id: itemId }),
     });
+    loadShoppingList(selectedHouse.id);
+  };
+
+  const updateQuantity = async (itemId, qty) => {
+    const num = parseFloat(qty);
+    if (isNaN(num) || num < 0) return;
+    await fetch('/api/shopping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_quantity', item_id: itemId, quantity: num }),
+    });
+    loadShoppingList(selectedHouse.id);
+  };
+
+  const removeItem = async (itemId) => {
+    await fetch('/api/shopping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', item_id: itemId }),
+    });
+    loadShoppingList(selectedHouse.id);
+  };
+
+  const addCustomItem = async () => {
+    if (!newItem.ingredient_id) return;
+    await fetch('/api/shopping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add_item',
+        shopping_list_id: shoppingList.id,
+        ingredient_id: parseInt(newItem.ingredient_id),
+        quantity: parseFloat(newItem.quantity) || 1,
+      }),
+    });
+    setNewItem({ ingredient_id: '', quantity: 1 });
+    setShowAddItem(false);
     loadShoppingList(selectedHouse.id);
   };
 
@@ -49,7 +97,19 @@ export default function ShoppingPage() {
 
   return (
     <div className="py-4">
-      <h1 className="text-xl font-bold mb-4">Shopping List</h1>
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-xl font-bold">Shopping List</h1>
+        {shoppingList && shoppingList.status !== 'completed' && (
+          <button
+            onClick={() => setEditMode(!editMode)}
+            className={`px-4 py-2 rounded-lg text-sm font-medium tap-target ${
+              editMode ? 'bg-gray-300 text-gray-700' : 'bg-nest-600 text-white'
+            }`}
+          >
+            {editMode ? 'Done Editing' : '✏️ Edit'}
+          </button>
+        )}
+      </div>
 
       {!selectedHouse ? (
         <div className="space-y-2">
@@ -67,6 +127,7 @@ export default function ShoppingPage() {
         </div>
       ) : shoppingList ? (
         <div>
+          {/* List header */}
           <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
             <div className="flex items-center justify-between">
               <div>
@@ -93,6 +154,53 @@ export default function ShoppingPage() {
             </div>
           </div>
 
+          {/* Add item button (edit mode) */}
+          {editMode && (
+            <div className="mb-4">
+              {showAddItem ? (
+                <div className="bg-white rounded-xl border border-gray-200 p-3">
+                  <p className="text-sm font-medium text-gray-700 mb-2">Add item to list:</p>
+                  <div className="flex gap-2 mb-2">
+                    <select
+                      value={newItem.ingredient_id}
+                      onChange={e => setNewItem({...newItem, ingredient_id: e.target.value})}
+                      className="flex-1 border border-gray-300 rounded-lg px-3 py-2 tap-target"
+                    >
+                      <option value="">Select ingredient...</option>
+                      {ingredients.map(i => (
+                        <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      value={newItem.quantity}
+                      onChange={e => setNewItem({...newItem, quantity: e.target.value})}
+                      className="w-16 border border-gray-300 rounded-lg px-3 py-2 tap-target text-center"
+                      placeholder="Qty"
+                      step="0.1"
+                      min="0"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={addCustomItem} className="flex-1 bg-cart-600 text-white py-2 rounded-lg font-medium tap-target">
+                      Add
+                    </button>
+                    <button onClick={() => setShowAddItem(false)} className="px-4 py-2 bg-gray-200 rounded-lg tap-target">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowAddItem(true)}
+                  className="w-full bg-white rounded-xl border-2 border-dashed border-gray-300 p-3 text-gray-500 tap-target"
+                >
+                  + Add item to list
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Grouped items */}
           {(() => {
             const grouped = {};
@@ -106,25 +214,60 @@ export default function ShoppingPage() {
                 <h3 className="text-sm font-semibold text-gray-500 uppercase mb-2 px-1">{cat}</h3>
                 <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
                   {items.map(item => (
-                    <button
+                    <div
                       key={item.id}
-                      onClick={() => toggleItem(item.id)}
-                      className={`w-full text-left px-4 py-3 tap-target flex items-center gap-3 border-b border-gray-100 last:border-b-0 ${
+                      className={`px-4 py-3 tap-target flex items-center gap-3 border-b border-gray-100 last:border-b-0 ${
                         item.checked ? 'bg-gray-50' : ''
                       }`}
                     >
-                      <span className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                        item.checked ? 'bg-cart-500 border-cart-500' : 'border-gray-300'
-                      }`}>
+                      {/* Checkbox */}
+                      <button
+                        onClick={() => toggleItem(item.id)}
+                        className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
+                          item.checked ? 'bg-cart-500 border-cart-500' : 'border-gray-300'
+                        }`}
+                      >
                         {item.checked && <span className="text-white text-sm">✓</span>}
-                      </span>
+                      </button>
+
+                      {/* Item name */}
                       <span className={`flex-1 ${item.checked ? 'line-through text-gray-400' : ''}`}>
                         {item.ingredient_name}
                       </span>
-                      <span className={`font-medium text-sm ${item.checked ? 'text-gray-400' : 'text-nest-600'}`}>
-                        {item.quantity_needed} {item.unit}
-                      </span>
-                    </button>
+
+                      {/* Quantity */}
+                      {editMode ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            defaultValue={item.quantity_needed}
+                            onBlur={e => {
+                              const val = e.target.value;
+                              if (parseFloat(val) !== item.quantity_needed) {
+                                updateQuantity(item.id, val);
+                              }
+                            }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.target.blur();
+                              }
+                            }}
+                            className="w-16 border border-nest-300 rounded px-2 py-1 text-center text-sm font-medium text-nest-600"
+                            step="0.1"
+                            min="0"
+                          />
+                          <span className="text-xs text-gray-400 w-10">{item.unit}</span>
+                          <button
+                            onClick={() => removeItem(item.id)}
+                            className="text-red-400 tap-target px-2 text-lg"
+                          >✕</button>
+                        </div>
+                      ) : (
+                        <span className={`font-medium text-sm ${item.checked ? 'text-gray-400' : 'text-nest-600'}`}>
+                          {item.quantity_needed} {item.unit}
+                        </span>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -135,11 +278,11 @@ export default function ShoppingPage() {
             <div className="text-center py-4 text-cart-600">
               <span className="text-2xl">✅</span>
               <p className="font-medium">Shopping complete!</p>
-              <p className="text-sm">Tap "Log Delivery" to record what was delivered.</p>
+              <p className="text-sm mt-1">Tap "Log Delivery" to record what was delivered.</p>
               <button
                 onClick={() => router.push(`/deliveries?house_id=${selectedHouse.id}`)}
                 className="mt-3 bg-cart-600 text-white px-6 py-3 rounded-lg font-medium tap-target"
-              >
+                >
                 Log Delivery
               </button>
             </div>
